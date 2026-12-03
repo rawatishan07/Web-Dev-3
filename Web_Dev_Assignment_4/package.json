@@ -1,0 +1,27 @@
+{
+  "name": "secure-connect-platform",
+  "version": "1.0.0",
+  "description": "Secure Connect and Communication Platform - Auth, JWT, RBAC, Notes CRUD, EventEmitter, and Socket.IO Chat",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "mongodb",
+    "jwt",
+    "bcrypt",
+    "socket.io",
+    "rbac"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.12.0",
+    "socket.io": "^4.8.1"
+  }
+}

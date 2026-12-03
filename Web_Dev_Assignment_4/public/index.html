@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure Connect &amp; Communication Platform</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    h2 { margin-top: 0; font-size: 1.1rem; color: #93c5fd; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; max-width: 1100px; margin: 0 auto; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    input, textarea, select, button {
+      width: 100%; padding: 8px 10px; margin-bottom: 10px; border-radius: 6px;
+      border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.92rem;
+    }
+    button { background: #2563eb; border: none; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #475569; }
+    button.danger { background: #dc2626; width: auto; padding: 4px 10px; margin: 0; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .status { font-size: 0.85rem; padding: 8px; border-radius: 6px; background: #0f172a; margin-bottom: 10px; min-height: 36px; }
+    .list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .item { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 0.9rem; }
+    .item-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .muted { color: #94a3b8; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div style="max-width: 1100px; margin: 0 auto 16px;">
+    <h1>Secure Connect &amp; Communication Platform</h1>
+    <div id="userBanner" class="status">Not logged in</div>
+  </div>
+
+  <div class="grid">
+    <!-- 1. Authentication -->
+    <div class="card">
+      <h2>1. Auth (Signup / Login)</h2>
+      <input id="username" placeholder="Username (for signup)" />
+      <input id="email" type="email" placeholder="Email" />
+      <input id="password" type="password" placeholder="Password (min 6 chars)" />
+      <select id="role">
+        <option value="user">Role: user</option>
+        <option value="admin">Role: admin</option>
+      </select>
+      <div class="row">
+        <button onclick="signup()">Sign Up</button>
+        <button onclick="login()">Log In</button>
+      </div>
+      <div class="row">
+        <button class="secondary" onclick="testAdmin()">Test Admin Route</button>
+        <button class="secondary" onclick="logout()">Log Out</button>
+      </div>
+      <div id="authStatus" class="status">Ready</div>
+    </div>
+
+    <!-- 2. Notes CRUD -->
+    <div class="card">
+      <h2>2. Protected Notes API</h2>
+      <input id="noteTitle" placeholder="Note title" />
+      <textarea id="noteContent" rows="2" placeholder="Note content"></textarea>
+      <div class="row">
+        <button onclick="createNote()">Add Note</button>
+        <button class="secondary" onclick="loadNotes()">Refresh Notes</button>
+      </div>
+      <div id="notesList" class="list"></div>
+    </div>
+
+    <!-- 3. Real-Time Chat -->
+    <div class="card">
+      <h2>3. Real-Time Chat (Socket.IO)</h2>
+      <div class="row">
+        <input id="roomInput" value="general" placeholder="Room name" />
+        <button onclick="connectChat()">Connect &amp; Join</button>
+      </div>
+      <div id="chatLog" class="list" style="margin-bottom: 10px;"></div>
+      <div class="row">
+        <input id="chatMsg" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendChat()" />
+        <button style="flex: 0 0 90px;" onclick="sendChat()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    let socket = null;
+
+    const setStatus = (elId, msg) => {
+      document.getElementById(elId).textContent = msg;
+    };
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        credentials: 'same-origin',
+        ...options,
+      });
+      const data = await res.json();
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    async function refreshMe() {
+      const { ok, data } = await api('/api/auth/me');
+      if (ok) {
+        setStatus('userBanner', `Logged in as: ${data.username} (${data.email}) | Role: ${data.role}`);
+      } else {
+        setStatus('userBanner', 'Not logged in');
+      }
+    }
+
+    async function signup() {
+      const body = {
+        username: document.getElementById('username').value,
+        email: document.getElementById('email').value,
+        password: document.getElementById('password').value,
+        role: document.getElementById('role').value,
+      };
+      const { ok, data } = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify(body) });
+      setStatus('authStatus', ok ? `${data.message}: ${data.username}` : data.message);
+    }
+
+    async function login() {
+      const body = {
+        email: document.getElementById('email').value,
+        password: document.getElementById('password').value,
+      };
+      const { ok, data } = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
+      setStatus('authStatus', ok ? `${data.message} (${data.user.role})` : data.message);
+      if (ok) {
+        await refreshMe();
+        await loadNotes();
+      }
+    }
+
+    async function logout() {
+      await api('/api/auth/logout', { method: 'POST' });
+      if (socket) socket.disconnect();
+      socket = null;
+      setStatus('authStatus', 'Logged out');
+      setStatus('userBanner', 'Not logged in');
+      document.getElementById('notesList').innerHTML = '';
+    }
+
+    async function testAdmin() {
+      const { status, data } = await api('/api/admin/users');
+      setStatus('authStatus', status === 200 ? `Admin OK: ${data.length} user(s)` : `${status}: ${data.message}`);
+    }
+
+    async function loadNotes() {
+      const { ok, status, data } = await api('/api/notes');
+      const list = document.getElementById('notesList');
+      if (!ok) {
+        list.innerHTML = `<div class="muted">${status}: ${data.message}</div>`;
+        return;
+      }
+      list.innerHTML = data.length
+        ? data.map(n => `
+          <div class="item">
+            <div class="item-header">
+              <strong>${escapeHtml(n.title)}</strong>
+              <button class="danger" onclick="deleteNote('${n._id}')">Delete</button>
+            </div>
+            <div>${escapeHtml(n.content)}</div>
+          </div>`).join('')
+        : '<div class="muted">No notes yet.</div>';
+    }
+
+    async function createNote() {
+      const body = {
+        title: document.getElementById('noteTitle').value,
+        content: document.getElementById('noteContent').value,
+      };
+      const { ok, data } = await api('/api/notes', { method: 'POST', body: JSON.stringify(body) });
+      if (ok) {
+        document.getElementById('noteTitle').value = '';
+        document.getElementById('noteContent').value = '';
+        loadNotes();
+      } else {
+        alert(data.message);
+      }
+    }
+
+    async function deleteNote(id) {
+      await api(`/api/notes/${id}`, { method: 'DELETE' });
+      loadNotes();
+    }
+
+    function appendChat(html) {
+      const log = document.getElementById('chatLog');
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = html;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function connectChat() {
+      const room = document.getElementById('roomInput').value.trim() || 'general';
+      if (socket) socket.disconnect();
+
+      socket = io();
+      socket.on('connect', () => {
+        socket.emit('joinRoom', room);
+      });
+      socket.on('connect_error', (err) => {
+        appendChat(`<span class="muted">Connection error: ${escapeHtml(err.message)}</span>`);
+      });
+      socket.on('roomNotice', ({ message }) => {
+        appendChat(`<span class="muted">${escapeHtml(message)}</span>`);
+      });
+      socket.on('receiveMessage', ({ room, sender, message }) => {
+        appendChat(`<strong>[${escapeHtml(room)}] ${escapeHtml(sender)}:</strong> ${escapeHtml(message)}`);
+      });
+    }
+
+    function sendChat() {
+      const input = document.getElementById('chatMsg');
+      const room = document.getElementById('roomInput').value.trim() || 'general';
+      if (!socket || !socket.connected) {
+        alert('Click "Connect & Join" first (must be logged in)');
+        return;
+      }
+      if (!input.value.trim()) return;
+      socket.emit('sendMessage', { room, message: input.value });
+      input.value = '';
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    refreshMe();
+  </script>
+</body>
+</html>
